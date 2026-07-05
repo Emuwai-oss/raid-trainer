@@ -1,0 +1,12 @@
+{
+  "p1-blaster": {
+    "id": "p1-blaster",
+    "title": "絶妖星乱舞 P1 — アルテマブラスター",
+    "arena": { "radius": 20 },
+    "player": { "start": [0, -14] },
+    "loopCooldown": 1.0,
+    "sequence": [
+      { "at": 1.0, "gimmick": "アルテマブラスター" }
+    ]
+  }
+}

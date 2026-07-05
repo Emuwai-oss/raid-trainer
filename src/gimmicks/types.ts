@@ -1,0 +1,90 @@
+import type { Vec2 } from "../types";
+
+/** 解決済みパラメータ($rand 展開後)。 */
+export type Params = Record<string, number | string>;
+
+/** onLock 時のコンテキスト(発動瞬間の状態)。 */
+export interface LockCtx {
+  player: Vec2;
+  radius: number;
+  tethers: { src: Vec2; targetIdx: number }[];
+  actorPos(idx: number): Vec2;
+}
+
+export interface ShapeStyle {
+  fill: string;
+  stroke: string;
+}
+
+/** 描画ヘルパ。回転グループ内(原点中心)で描くための座標変換とクリップを提供する。 */
+export interface Painter {
+  ctx: CanvasRenderingContext2D;
+  scale: number;
+  arenaPx: number;
+  /** ワールド座標 → 回転グループ内ローカル座標(y下向き)。 */
+  local(x: number, y: number): [number, number];
+  /** アリーナ円でクリップする(要 ctx.save/restore は呼び出し側の責務)。 */
+  clipArena(): void;
+}
+
+/** 描画時の時間情報。順次展開する演出系ギミック用。 */
+export interface DrawInfo {
+  /** 発生(startAt)からの経過秒。 */
+  t: number;
+  /** 詠唱進捗 0..1。 */
+  progress: number;
+}
+
+/** ギミックが盤面/キャラに及ぼせる副作用(出現時などに呼ぶ)。 */
+export interface Effects {
+  /** 自キャラにサイコロ(数字)マーカーを付与する。 */
+  assignDice(value: number): void;
+  /**
+   * 自+AI7人へ 1..count を重複なく割当し、各自を angleOf(dice) 方向の外周へ散開させる。
+   * 戻り値は自キャラに割り当たったサイコロ値。
+   */
+  setupParty(count: number, angleOf: (dice: number) => number): number;
+  /** 画面へのコール(基準方向 baseDeg・散開が時計回りか spreadCW)を表示する。 */
+  setCallout(baseDeg: number, spreadCW: boolean): void;
+  /** AI(count-1人)を中央に固定配置する。 */
+  spawnAlliesAtCenter(count: number): void;
+  /** 各 source から、ランダムなキャラへ伸びるテザーを張る。 */
+  spawnTethers(sources: { x: number; y: number }[]): void;
+}
+
+/** 個別ギミック = 判定 + 描画 (+ 任意の副作用)。shape ごとに1実装。 */
+export interface ShapeDef {
+  /** 発動時、位置が形状の内側かどうか。 */
+  isHit(p: Vec2, params: Params): boolean;
+  draw(pt: Painter, params: Params, style: ShapeStyle, info: DrawInfo): void;
+  /** 出現(startAt到達)時に1回呼ばれる副作用。 */
+  onAppear?(fx: Effects, params: Params): void;
+  /** onAssign を呼ぶ時刻(startAtからの相対秒)。サイコロ確定など遅延付与用。 */
+  assignAt?(params: Params): number;
+  /** assignAt 到達時に1回呼ばれる副作用。 */
+  onAssign?(fx: Effects, params: Params): void;
+  /** onCall を呼ぶ時刻(startAtからの相対秒)。画面コール表示用。 */
+  callAt?(params: Params): number;
+  /** callAt 到達時に1回呼ばれる副作用。 */
+  onCall?(fx: Effects, params: Params): void;
+  /** onLock を呼ぶ時刻(startAtからの相対秒)。狙いのスナップショット用。 */
+  lockAt?(params: Params): number;
+  /** lockAt 到達時に1回、その瞬間の状態で呼ばれる(狙いの固定など)。 */
+  onLock?(params: Params, ctx: LockCtx): void;
+}
+
+/** save → アリーナclip → スタイル設定 → fn → restore の定型をまとめる。 */
+export function withClip(
+  pt: Painter,
+  style: ShapeStyle,
+  fn: (ctx: CanvasRenderingContext2D) => void,
+): void {
+  const { ctx } = pt;
+  ctx.save();
+  pt.clipArena();
+  ctx.fillStyle = style.fill;
+  ctx.strokeStyle = style.stroke;
+  ctx.lineWidth = 2;
+  fn(ctx);
+  ctx.restore();
+}

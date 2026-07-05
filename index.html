@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>絶妖星乱舞トレーナー</title>
+  </head>
+  <body>
+    <div id="app">
+      <h1>絶妖星乱舞トレーナー <span class="tag">Stage 2</span></h1>
+      <div class="toolbar">
+        <label for="content">コンテンツ</label>
+        <select id="content"></select>
+        <button id="start-btn" type="button">スタート</button>
+        <label class="check"><input type="checkbox" id="hide-allies" /> ピクミン無効モード</label>
+      </div>
+      <canvas id="arena" width="720" height="720"></canvas>
+      <p class="controls">
+        移動: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> &nbsp;·&nbsp;
+        カメラ回転: マウスドラッグ / <kbd>←</kbd><kbd>→</kbd> &nbsp;·&nbsp;
+        一時停止: <kbd>Space</kbd> &nbsp;·&nbsp; リセット: <kbd>R</kbd>
+      </p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

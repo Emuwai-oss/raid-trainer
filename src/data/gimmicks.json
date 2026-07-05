@@ -1,0 +1,14 @@
+{
+  "アルテマブラスター": {
+    "shape": "blaster",
+    "cast": 21.0,
+    "mode": "avoid",
+    "params": { "dir": "$rand(0,45,90,135,180,225,270,315)", "step": "$rand(45,-45)", "interval": 2.0, "travel": 1.0, "count": 8, "assignOn": 6, "lineDelay": 6.0, "lineWidth": 9 }
+  },
+  "ブラックホールP2": {
+    "shape": "blackhole",
+    "cast": 7.6,
+    "mode": "avoid",
+    "params": { "pattern": "$rand(1,2)", "rot": "$rand(0,90,180,270)", "holeRadius": 1.1, "outerR": 18.5, "midR": 15.0, "innerR": 8.0, "fireDelay": 7.0, "lineWidth": 4.0 }
+  }
+}
