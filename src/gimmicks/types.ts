@@ -50,6 +50,17 @@ export interface Effects {
   spawnAlliesAtCenter(count: number): void;
   /** 各 source から、ランダムなキャラへ伸びるテザーを張る。 */
   spawnTethers(sources: { x: number; y: number }[]): void;
+  /** 自+AI全員へ優先度マーカー(アタック/バインド/ストップ)を重複なく付与する。 */
+  assignPriorities(): void;
+  /** テザーAoEを firstDelay 秒後から interval 秒間隔で count 回発火・判定するよう予約。 */
+  scheduleTetherAoE(firstDelay: number, interval: number, count: number, width: number): void;
+  /** ケフカ(基準位置)を外周方向 deg に出現させる。 */
+  spawnKefka(deg: number): void;
+  /**
+   * 正規処理: ケフカ基準の時計回り順でアタック1/2/3が各テザーを取り、
+   * そのブラックホール角度から時計回り offsetDeg° ずらした半径 guideR へ誘導。
+   */
+  resolveAttackTethers(offsetDeg: number, guideR: number): void;
 }
 
 /** 個別ギミック = 判定 + 描画 (+ 任意の副作用)。shape ごとに1実装。 */

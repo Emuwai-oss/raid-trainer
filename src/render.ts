@@ -2,8 +2,10 @@ import type { GimmickMode } from "./types";
 import type { Engine, Mechanic } from "./engine";
 import type { Painter, ShapeStyle } from "./gimmicks";
 import { SHAPES } from "./gimmicks";
+import { drawBand } from "./gimmicks/band";
 import { angleToDir } from "./vec";
 import { drawDiceMarker } from "./dicemarker";
+import { drawPriorityMarker } from "./prioritymarker";
 
 const CARDINALS: { label: string; deg: number }[] = [
   { label: "北", deg: 0 },
@@ -106,6 +108,7 @@ export class Renderer {
     ctx.translate(this.cx, this.cy);
     ctx.rotate(-this.cam());
     this.drawArena();
+    this.drawKefka();
     for (const m of this.engine.mechanics) {
       const { phase, progress } = this.engine.phaseOf(m);
       if (phase === "idle") continue;
@@ -114,6 +117,7 @@ export class Renderer {
       SHAPES[m.shape].draw(this.painter, m.params, style, info);
     }
     this.drawTethers();
+    this.drawTetherAoE();
     ctx.restore();
 
     // 以下はスクリーン基準(位置はカメラに追従、文字は正立)
@@ -169,6 +173,29 @@ export class Renderer {
     }
   }
 
+  private drawKefka(): void {
+    const { ctx, engine } = this;
+    if (engine.kefkaDeg == null) return;
+    const d = angleToDir(engine.kefkaDeg);
+    const [x, y] = this.local(d.x * engine.radius, d.y * engine.radius);
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "#d762e8"; // ケフカ(基準位置)
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#f2f2f2";
+    ctx.stroke();
+  }
+
+  private drawTetherAoE(): void {
+    const { engine } = this;
+    if (!engine.tetherAoE || engine.tLoop >= engine.tetherFlashUntil) return;
+    const w = engine.tetherAoE.width;
+    for (const b of engine.tetherLines) {
+      drawBand(this.painter, STYLES.avoid.boom, b.ox, b.oy, b.ux, b.uy, w);
+    }
+  }
+
   private drawTethers(): void {
     const { ctx, engine } = this;
     for (const t of engine.tethers) {
@@ -195,7 +222,8 @@ export class Renderer {
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#0f1115";
       ctx.stroke();
-      drawDiceMarker(ctx, px, py - 30, a.dice);
+      if (a.priority) drawPriorityMarker(ctx, px, py - 30, a.priority);
+      else drawDiceMarker(ctx, px, py - 30, a.dice);
     }
   }
 
@@ -210,8 +238,10 @@ export class Renderer {
     ctx.strokeStyle = "#0f1115";
     ctx.stroke();
 
-    // サイコロ(数字)マーカーを頭上に
-    if (engine.playerDice != null) {
+    // 頭上マーカー(優先度 or サイコロ)
+    if (engine.playerPriority) {
+      drawPriorityMarker(ctx, px, py - 34, engine.playerPriority);
+    } else if (engine.playerDice != null) {
       drawDiceMarker(ctx, px, py - 34, engine.playerDice);
     }
   }

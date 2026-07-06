@@ -7,8 +7,8 @@
   },
   "ブラックホールP2": {
     "shape": "blackhole",
-    "cast": 7.6,
-    "mode": "avoid",
-    "params": { "pattern": "$rand(1,2)", "rot": "$rand(0,90,180,270)", "holeRadius": 1.1, "outerR": 18.5, "midR": 15.0, "innerR": 8.0, "fireDelay": 7.0, "lineWidth": 4.0 }
+    "cast": 18.5,
+    "mode": "visual",
+    "params": { "kefkaDir": "$rand(0,45,90,135,180,225,270,315)", "pattern": "$rand(1,2)", "rot": "$rand(0,90,180,270)", "holeRadius": 1.1, "outerR": 18.5, "midR": 15.0, "innerR": 8.0, "fireDelay": 7.0, "attackInterval": 5.0, "attackCount": 3, "lineWidth": 4.0, "guideOffset": 67.5, "guideRadius": 8.0 }
   }
 }

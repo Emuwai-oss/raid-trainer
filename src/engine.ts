@@ -2,8 +2,12 @@ import type { GimmickLibrary, GimmickMode, SequenceStep, Vec2 } from "./types";
 import type { Effects, Params } from "./gimmicks";
 import { SHAPES } from "./gimmicks";
 import { resolveParams } from "./gimmicks/params";
-import { angleToDir, clampToCircle } from "./vec";
+import { angleTo, angleToDir, clampToCircle } from "./vec";
 import { Input } from "./input";
+import { PRIORITIES } from "./prioritymarker";
+import type { Priority } from "./prioritymarker";
+import { inBand } from "./gimmicks/band";
+import type { Band } from "./gimmicks/band";
 
 const PLAYER_SPEED = 7; // units/sec(FF14の走り速度に近い目安)
 const CAMERA_KEY_SPEED = 100; // deg/sec(矢印キーでの回転速度)
@@ -14,6 +18,9 @@ export interface Ally {
   pos: Vec2;
   dice: number;
   target: Vec2;
+  priority?: Priority;
+  /** この tLoop 到達で中央へ戻る(受け渡し待ち)。 */
+  returnAt?: number;
 }
 
 /** テザー(線)。発生源から対象アクター(0=自機, 1..=allies)へ伸びる。 */
@@ -21,9 +28,13 @@ export interface Tether {
   src: Vec2;
   targetIdx: number;
   taken: boolean;
+  /** pendingMover(ally idx)が散開位置に到着したら targetIdx を pendingIdx に付与。 */
+  pendingMover?: number;
+  pendingIdx?: number;
 }
 
 const TETHER_GRAB = 1.5; // ビームにこの距離まで近づくと取り返し
+const TETHER_TAKE_GRACE = 1.0; // 線付与からこの秒数は取り返し不可
 
 /** 点 p から線分 a-b への最短距離。 */
 function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
@@ -78,8 +89,19 @@ export class Engine {
   playerDice: number | null = null;
   /** AI7人。 */
   allies: Ally[] = [];
+  /** 自キャラの優先度マーカー。 */
+  playerPriority: Priority | null = null;
   /** テザー(線)。 */
   tethers: Tether[] = [];
+  /** この tLoop 以降で取り返し可(付与直後の猶予)。 */
+  tetherTakeableAt = 0;
+  /** テザーAoEの発火スケジュール(絶対 tLoop)と幅。 */
+  tetherAoE: { times: number[]; width: number; fired: number } | null = null;
+  /** 発火中のAoE帯(描画用。tetherFlashUntil まで表示)。 */
+  tetherLines: Band[] = [];
+  tetherFlashUntil = -1;
+  /** ケフカの出現方向(度, 0=北, 時計回り)= 基準位置。未出現は null。 */
+  kefkaDeg: number | null = null;
   /** 画面コール(基準方向・散開が時計回りか)。未表示は null。 */
   callout: { baseDeg: number; spreadCW: boolean } | null = null;
   lastResult: LastResult | null = null;
@@ -108,6 +130,22 @@ export class Engine {
           const idx = idxs[i % n];
           return { src: { x: s.x, y: s.y }, targetIdx: idx, taken: idx === 0 };
         });
+        this.tetherTakeableAt = this.tLoop + TETHER_TAKE_GRACE; // 付与直後は取り返し不可
+      },
+      assignPriorities: () => {
+        const list = shuffle(PRIORITIES); // 8マーカーを重複なく配布(自機+AI7)
+        this.playerPriority = list[0] ?? null;
+        this.allies.forEach((a, i) => { a.priority = list[i + 1]; });
+      },
+      spawnKefka: (deg) => { this.kefkaDeg = deg; },
+      resolveAttackTethers: (offsetDeg, guideR) => this.resolveAttackTethers(offsetDeg, guideR),
+      scheduleTetherAoE: (firstDelay, interval, count, width) => {
+        const base = this.tLoop;
+        this.tetherAoE = {
+          times: Array.from({ length: count }, (_, i) => base + firstDelay + i * interval),
+          width,
+          fired: 0,
+        };
       },
     };
   }
@@ -115,6 +153,61 @@ export class Engine {
   /** アクターの現在位置。idx 0=自機, 1..=allies。 */
   actorPos(idx: number): Vec2 {
     return idx === 0 ? this.player : (this.allies[idx - 1]?.pos ?? this.player);
+  }
+
+  /** 指定優先度を持つアクターの index(0=自機, 1..=allies)。無ければ null。 */
+  private findPriority(kind: Priority["kind"], num: number): number | null {
+    const pp = this.playerPriority;
+    if (pp && pp.kind === kind && pp.num === num) return 0;
+    const i = this.allies.findIndex((a) => a.priority?.kind === kind && a.priority.num === num);
+    return i >= 0 ? i + 1 : null;
+  }
+
+  /**
+   * 正規処理: ケフカ基準の時計回り順で、アタック1/2/3のメンバーが各テザーを取り、
+   * そのブラックホール角度から時計回り offsetDeg° ずらした半径 guideR の位置へ誘導。
+   */
+  private resolveAttackTethers(offsetDeg: number, guideR: number): void {
+    if (this.kefkaDeg == null) return;
+    const kd = this.kefkaDeg;
+    const cw = (ang: number) => (((ang - kd) % 360) + 360) % 360;
+    const ordered = this.tethers
+      .map((t) => ({ t, ang: angleTo(t.src) }))
+      .sort((a, b) => cw(a.ang) - cw(b.ang));
+    for (let n = 0; n < ordered.length && n < 3; n++) {
+      const idx = this.findPriority("attack", n + 1);
+      if (idx == null) continue;
+      const { t, ang } = ordered[n];
+      const g = angleToDir(ang + offsetDeg);
+      if (idx > 0) this.allies[idx - 1].target = { x: g.x * guideR, y: g.y * guideR };
+      this.assignTether(t, idx);
+    }
+  }
+
+  /** 線を moverIdx へ付与。開始猶予中/自機は即時、それ以外は散開位置到着後に付与。 */
+  private assignTether(t: Tether, moverIdx: number): void {
+    if (moverIdx === 0 || this.tLoop < this.tetherTakeableAt) {
+      t.targetIdx = moverIdx;
+      t.taken = moverIdx === 0;
+      t.pendingMover = undefined;
+      t.pendingIdx = undefined;
+    } else {
+      t.pendingMover = moverIdx;
+      t.pendingIdx = moverIdx;
+    }
+  }
+
+  /** n回目攻撃後: バインドn がアタックn の線を取り、両者の位置を入れ替える。 */
+  private swapBindAttack(n: number): void {
+    const aIdx = this.findPriority("attack", n);
+    const bIdx = this.findPriority("bind", n);
+    if (aIdx == null || bIdx == null) return;
+    const t = this.tethers.find((tt) => tt.targetIdx === aIdx);
+    const aPos = { ...this.actorPos(aIdx) }; // アタックの現在位置(散開先)
+    if (bIdx > 0) this.allies[bIdx - 1].target = aPos; // バインドがアタックの位置へ
+    if (t) this.assignTether(t, bIdx); // 到着後に線を付与(開始猶予外なので遅延)
+    // 受け渡し側(アタック)は2秒待ってから中央へ
+    if (aIdx > 0) this.allies[aIdx - 1].returnAt = this.tLoop + 2.0;
   }
 
   /** 自+AI7人へ 1..count を重複なく割当し、散開先を設定。自キャラのサイコロ値を返す。 */
@@ -144,8 +237,14 @@ export class Engine {
   /** ループ開始時に $rand を振り直し、判定フラグをクリアする。 */
   private buildLoop(): void {
     this.playerDice = null; // ループ開始でマーカーをクリア
+    this.playerPriority = null;
     this.allies = [];
     this.tethers = [];
+    this.tetherTakeableAt = 0;
+    this.tetherAoE = null;
+    this.tetherLines = [];
+    this.tetherFlashUntil = -1;
+    this.kefkaDeg = null;
     this.callout = null;
     this.mechanics = this.steps.map((s) => {
       const def = this.library[s.gimmick];
@@ -228,17 +327,63 @@ export class Engine {
       else a.pos = { x: a.pos.x + (dx / dl) * allyStep, y: a.pos.y + (dy / dl) * allyStep };
     }
 
-    // テザーの取り返し: ビームに近づいたら自機へ付け替え
+    // 散開位置に到着したAIへ線を付与(取り返し確定)
     for (const t of this.tethers) {
-      if (t.targetIdx === 0) continue;
-      if (distToSegment(this.player, t.src, this.actorPos(t.targetIdx)) <= TETHER_GRAB) {
-        t.targetIdx = 0;
-        t.taken = true;
+      if (t.pendingMover == null) continue;
+      const al = this.allies[t.pendingMover - 1];
+      if (al && Math.hypot(al.pos.x - al.target.x, al.pos.y - al.target.y) < 0.05) {
+        t.targetIdx = t.pendingIdx ?? t.targetIdx;
+        t.taken = t.targetIdx === 0;
+        t.pendingMover = undefined;
+        t.pendingIdx = undefined;
+      }
+    }
+
+    // 受け渡し側: returnAt 到達で中央へ戻る
+    for (const al of this.allies) {
+      if (al.returnAt != null && this.tLoop >= al.returnAt) {
+        al.target = { x: 0, y: 0 };
+        al.returnAt = undefined;
+      }
+    }
+
+    // テザーの取り返し: ビームに近づいたら自機へ付け替え(付与直後の猶予中は不可)
+    if (this.tLoop >= this.tetherTakeableAt) {
+      for (const t of this.tethers) {
+        if (t.targetIdx === 0) continue;
+        if (distToSegment(this.player, t.src, this.actorPos(t.targetIdx)) <= TETHER_GRAB) {
+          t.targetIdx = 0;
+          t.taken = true;
+        }
       }
     }
 
     // 時間を進めて出現(副作用)・発動判定
     this.tLoop += dt;
+
+    // テザーAoE: スケジュール時刻ごとに現在の線を確定して発火・判定
+    if (this.tetherAoE) {
+      const aoe = this.tetherAoE;
+      while (aoe.fired < aoe.times.length && this.tLoop >= aoe.times[aoe.fired]) {
+        this.tetherLines = this.tethers.map((t) => {
+          const g = this.actorPos(t.targetIdx);
+          let ux = g.x - t.src.x, uy = g.y - t.src.y;
+          const L = Math.hypot(ux, uy) || 1;
+          return { ox: t.src.x, oy: t.src.y, ux: ux / L, uy: uy / L };
+        });
+        this.tetherFlashUntil = this.tLoop + 0.45;
+        const hits = this.tetherLines.filter((b) => inBand(this.player.x, this.player.y, b, aoe.width)).length;
+        const failed = hits >= 2;
+        if (failed) this.fails++;
+        else this.successes++;
+        this.lastResult = { name: `ブラックホール ${aoe.fired + 1}回目`, failed, mode: "avoid", at: this.now };
+        aoe.fired++;
+        // 正規処理: n回目攻撃後にバインドn が線を取り位置入れ替え
+        if (aoe.fired === 1) this.swapBindAttack(1);
+        else if (aoe.fired === 2) this.swapBindAttack(2);
+      }
+    }
+
     for (const m of this.mechanics) {
       if (!m.appeared && this.tLoop >= m.startAt) {
         m.appeared = true;

@@ -10,7 +10,7 @@ const library = gimmicksData as GimmickLibrary;
 const timelines = timelinesData as unknown as Record<string, Timeline>;
 
 const ARENA_RADIUS = 20;
-const PREVIEW_START: Vec2 = { x: 0, y: -14 };
+const PREVIEW_START: Vec2 = { x: 0, y: 0 };
 
 const canvas = document.getElementById("arena") as HTMLCanvasElement;
 const select = document.getElementById("content") as HTMLSelectElement;
