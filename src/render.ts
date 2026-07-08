@@ -288,6 +288,9 @@ export class Renderer {
     // コール(中央上・基準/向き)
     this.drawCallout();
 
+    // タイムラインのテキストバナー(画面中央やや上)
+    this.drawBanner();
+
     // 判定フラッシュ(中央上)。停止中は結果を出し続ける。
     const lr = engine.lastResult;
     if (lr && (!engine.running || engine.now - lr.at < 1.0)) {
@@ -311,6 +314,23 @@ export class Renderer {
       ctx.fillStyle = "#8a93a6";
       ctx.fillText("スタートで開始", this.cx, this.cy - 8);
     }
+  }
+
+  private drawBanner(): void {
+    const b = this.engine.banner;
+    if (!b || this.engine.tLoop >= b.until) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "700 26px 'Segoe UI', sans-serif";
+    const y = 96;
+    const w = ctx.measureText(b.text).width + 40;
+    ctx.fillStyle = "rgba(10,12,20,0.72)";
+    ctx.fillRect(this.cx - w / 2, y - 22, w, 44);
+    ctx.fillStyle = "#8fd6ff";
+    ctx.fillText(b.text, this.cx, y);
+    ctx.restore();
   }
 
   private drawCallout(): void {

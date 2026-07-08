@@ -25,9 +25,31 @@ export interface GimmickDef {
 export type GimmickLibrary = Record<string, GimmickDef>;
 
 /** タイムライン上の1手: 時刻 at にライブラリの gimmick を発生させる。 */
-export interface SequenceStep {
+export interface GimmickStep {
   at: number;
   gimmick: string;
+}
+
+/**
+ * ギミック以外のタイムラインイベント。
+ * markers=マーカー付与のみ, kefkaHide=ケフカ消失, kefkaShow=ケフカ出現(ランダム8方向=基準),
+ * banner=画面上にテキスト表示(text を dur 秒間, 既定4秒)。
+ */
+export type TimelineEventKind = "markers" | "kefkaHide" | "kefkaShow" | "banner";
+export interface EventStep {
+  at: number;
+  event: TimelineEventKind;
+  /** banner のテキスト。 */
+  text?: string;
+  /** banner の表示秒数(既定4)。 */
+  dur?: number;
+}
+
+export type SequenceStep = GimmickStep | EventStep;
+
+/** ギミックステップかどうかの型ガード。 */
+export function isGimmickStep(s: SequenceStep): s is GimmickStep {
+  return "gimmick" in s;
 }
 
 export interface Timeline {

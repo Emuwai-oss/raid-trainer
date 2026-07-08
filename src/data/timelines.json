@@ -8,5 +8,44 @@
     "sequence": [
       { "at": 1.0, "gimmick": "アルテマブラスター" }
     ]
+  },
+  "blackhole": {
+    "id": "blackhole",
+    "title": "絶妖星乱舞 — ブラックホール(P1→P4)",
+    "arena": { "radius": 20 },
+    "player": { "start": [0, -14] },
+    "loopCooldown": 4.0,
+    "sequence": [
+      { "at": 0.0, "event": "markers" },
+      { "at": 4.0, "event": "kefkaHide" },
+      { "at": 6.0, "event": "kefkaShow" },
+      { "at": 14.0, "event": "banner", "text": "びんびんビンタ着弾" },
+      { "at": 17.0, "gimmick": "ブラックホールP1" },
+
+      { "at": 35.5, "event": "kefkaHide" },
+      { "at": 35.5, "event": "banner", "text": "サンダガ着弾" },
+      { "at": 37.5, "event": "kefkaShow" },
+      { "at": 43.5, "event": "banner", "text": "ダミング着弾" },
+      { "at": 44.5, "event": "banner", "text": "びんびんビンタ着弾" },
+      { "at": 47.5, "gimmick": "ブラックホールP2" },
+
+      { "at": 63.0, "event": "kefkaHide" },
+      { "at": 66.0, "event": "kefkaShow" },
+      { "at": 72.0, "event": "banner", "text": "ダミング＋ボクチン着弾" },
+      { "at": 77.0, "event": "banner", "text": "サンダガ着弾" },
+      { "at": 83.0, "gimmick": "ブラックホールP3" },
+
+      { "at": 100.5, "event": "kefkaHide" },
+      { "at": 102.5, "event": "kefkaShow" },
+      { "at": 111.5, "event": "banner", "text": "ホワイトホール着弾" },
+      { "at": 113.5, "event": "banner", "text": "ヴァーホリ着弾" },
+      { "at": 115.5, "event": "banner", "text": "びんびんビンタ着弾" },
+      { "at": 118.5, "gimmick": "ブラックホールP4" },
+
+      { "at": 123.5, "event": "kefkaHide" },
+      { "at": 125.5, "event": "kefkaShow" },
+      { "at": 132.5, "event": "banner", "text": "ボクチン着弾" },
+      { "at": 135.5, "event": "banner", "text": "じだんだ開始" }
+    ]
   }
 }

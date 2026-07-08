@@ -48,6 +48,12 @@ export interface Effects {
   setCallout(baseDeg: number, spreadCW: boolean): void;
   /** AI(count-1人)を中央に固定配置する。 */
   spawnAlliesAtCenter(count: number): void;
+  /**
+   * パーティを用意する。未生成なら中央配置+優先度付与、
+   * 既に存在すれば中央へ再集合させマーカーは維持する
+   * (タイムライン連戦で最初に付与したマーカーを使い回すため)。
+   */
+  ensureParty(count: number): void;
   /** 各 source から、ランダムなキャラへ伸びるテザーを張る。 */
   spawnTethers(sources: { x: number; y: number }[]): void;
   /** 自+AI全員へ優先度マーカー(アタック/バインド/ストップ)を重複なく付与する。 */
@@ -57,10 +63,38 @@ export interface Effects {
   /** ケフカ(基準位置)を外周方向 deg に出現させる。 */
   spawnKefka(deg: number): void;
   /**
-   * 正規処理: ケフカ基準の時計回り順でアタック1/2/3が各テザーを取り、
-   * そのブラックホール角度から時計回り offsetDeg° ずらした半径 guideR へ誘導。
+   * ケフカ(基準位置)を用意する。既に出ていればそれを維持し、
+   * 無ければ deg で出す(タイムラインでは kefkaShow イベントが基準を設定するため、
+   * ギミック側はそれを上書きしない。単体プレビューでは deg で出る)。
    */
-  resolveAttackTethers(offsetDeg: number, guideR: number): void;
+  ensureKefka(deg: number): void;
+  /**
+   * P1専用: フェーズ1で west から1本(アタック1・反時計誘導)、
+   * フェーズ2(1回目攻撃後)で south→アタック1・east→アタック2 を時計誘導。
+   */
+  setupP1(
+    west: { x: number; y: number },
+    south: { x: number; y: number },
+    east: { x: number; y: number },
+    offsetDeg: number,
+    guideR: number,
+  ): void;
+  /**
+   * P4専用: フェーズ1で east→ストップ1・south→ストップ2 の2本、
+   * フェーズ2(1回目攻撃後)で west→ストップ2 の1本を張る。
+   */
+  setupP4(
+    east: { x: number; y: number },
+    south: { x: number; y: number },
+    west: { x: number; y: number },
+    offsetDeg: number,
+    guideR: number,
+  ): void;
+  /**
+   * 正規処理: ケフカ基準の時計回り順で initialKind の1/2/3 が各テザーを取り誘導。
+   * 交換(n回目攻撃後)では swapKind の n が取る。
+   */
+  resolveTethers(initialKind: string, swapKind: string, offsetDeg: number, guideR: number): void;
 }
 
 /** 個別ギミック = 判定 + 描画 (+ 任意の副作用)。shape ごとに1実装。 */

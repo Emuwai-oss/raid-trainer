@@ -42,12 +42,11 @@ export const blackhole: ShapeDef = {
   // 設置直後にAIを中央配置し、優先度付与、最外周3つからテザー、AoEを予約。
   assignAt: () => APPEAR,
   onAssign: (fx, params) => {
-    fx.spawnKefka(Number(params.kefkaDir)); // 基準位置(外周8方向のいずれか)
-    fx.spawnAlliesAtCenter(8);
-    fx.assignPriorities();
+    fx.ensureKefka(Number(params.kefkaDir)); // 基準位置(タイムラインでは既出の基準を維持)
+    fx.ensureParty(8); // 連戦時は最初のマーカーを維持
     fx.spawnTethers(holes(params).slice(0, 3)); // 最外周の3つ
-    // 正規処理: アタック1/2/3が時計回り順に線を取り、誘導位置へ
-    fx.resolveAttackTethers(Number(params.guideOffset), Number(params.guideRadius));
+    // 正規処理: initialKind が時計回り順に線を取り誘導、交換は swapKind が取る
+    fx.resolveTethers(String(params.initialKind), String(params.swapKind), Number(params.guideOffset), Number(params.guideRadius));
     fx.scheduleTetherAoE(
       Number(params.fireDelay),
       Number(params.attackInterval),
