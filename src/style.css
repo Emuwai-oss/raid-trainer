@@ -84,6 +84,41 @@ h1 {
   font-size: 13px;
 }
 
+.role-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.role-select {
+  display: flex;
+  gap: 4px;
+}
+
+/* ロールボタン: 選択時はロール色で塗り、非選択時は枠のみ。 */
+.role-select button {
+  background: transparent;
+  color: var(--role-color, var(--muted));
+  border: 1.5px solid var(--role-color, #2c313d);
+  border-radius: 6px;
+  padding: 5px 10px;
+  min-width: 38px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.role-select button:hover {
+  opacity: 0.85;
+}
+
+.role-select button.active {
+  background: var(--role-color);
+  color: #05141f;
+  opacity: 1;
+}
+
 canvas {
   background: var(--bg);
   border-radius: 12px;

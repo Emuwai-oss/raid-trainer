@@ -5,6 +5,36 @@
     "mode": "avoid",
     "params": { "dir": "$rand(0,45,90,135,180,225,270,315)", "step": "$rand(45,-45)", "interval": 2.0, "travel": 1.0, "count": 8, "assignOn": 6, "lineDelay": 6.0, "lineWidth": 9 }
   },
+  "サンダガ": {
+    "shape": "sundaga",
+    "cast": 8.5,
+    "mode": "visual",
+    "params": {}
+  },
+  "ヴァーホリ": {
+    "shape": "verthori",
+    "cast": 7.5,
+    "mode": "visual",
+    "params": {}
+  },
+  "ダミング": {
+    "shape": "damming",
+    "cast": 4.5,
+    "mode": "avoid",
+    "params": { "angle": 0 }
+  },
+  "ありのままのボクチン": {
+    "shape": "bokuchin",
+    "cast": 0.5,
+    "mode": "avoid",
+    "params": { "kefkaDir": "$rand(0,45,90,135,180,225,270,315)", "width": 13.33 }
+  },
+  "びんびんビンタ": {
+    "shape": "binta",
+    "cast": 8.0,
+    "mode": "visual",
+    "params": { "kefkaDir": "$rand(0,45,90,135,180,225,270,315)" }
+  },
   "ブラックホールP1": {
     "shape": "blackhole1",
     "cast": 15.5,

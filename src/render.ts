@@ -6,6 +6,8 @@ import { drawBand } from "./gimmicks/band";
 import { angleToDir } from "./vec";
 import { drawDiceMarker } from "./dicemarker";
 import { drawPriorityMarker } from "./prioritymarker";
+import { roleColor } from "./role";
+import type { Role } from "./role";
 
 const CARDINALS: { label: string; deg: number }[] = [
   { label: "北", deg: 0 },
@@ -108,12 +110,13 @@ export class Renderer {
     ctx.translate(this.cx, this.cy);
     ctx.rotate(-this.cam());
     this.drawArena();
+    this.drawBoss();
     this.drawKefka();
     for (const m of this.engine.mechanics) {
       const { phase, progress } = this.engine.phaseOf(m);
       if (phase === "idle") continue;
       const style = STYLES[m.mode][phase === "cast" ? "cast" : "boom"];
-      const info = { t: this.engine.tLoop - m.startAt, progress };
+      const info = { t: this.engine.tLoop - m.startAt, progress, phase };
       SHAPES[m.shape].draw(this.painter, m.params, style, info);
     }
     this.drawTethers();
@@ -173,11 +176,88 @@ export class Renderer {
     }
   }
 
+  /** 中央ボス「カオス」+ ターゲットサークル(前方=facing を示す)。 */
+  private drawBoss(): void {
+    const { ctx, engine } = this;
+    if (!engine.boss) return;
+    const f = engine.boss.facing;
+    const R = engine.radius * 0.25 * this.scale; // ターゲットサークル半径(≒ステージ1/4)
+    const col = "#b5423a"; // ターゲットサークル色(赤茶)
+    // 角度(度, 0=北CW)・半径(px)→ 回転グループ内ローカル座標(y下向き)
+    const pAt = (deg: number, r: number): [number, number] => {
+      const d = angleToDir(deg);
+      return [d.x * r, -d.y * r];
+    };
+
+    ctx.save();
+    // ターゲットサークル(二重リング)
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(181,66,58,0.55)";
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 前方インジケータ(facing 方向の矢)
+    const tip = pAt(f, R * 1.2);
+    const b1 = pAt(f - 11, R * 0.9);
+    const b2 = pAt(f + 11, R * 0.9);
+    ctx.beginPath();
+    ctx.moveTo(...tip);
+    ctx.lineTo(...b1);
+    ctx.lineTo(...b2);
+    ctx.closePath();
+    ctx.fillStyle = col;
+    ctx.fill();
+
+    // ボス本体(中央)
+    const bodyR = 1.4 * this.scale;
+    ctx.beginPath();
+    ctx.arc(0, 0, bodyR, 0, Math.PI * 2);
+    ctx.fillStyle = "#3a1a1c";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#c0574a";
+    ctx.stroke();
+    // 本体の向きティック(前方を明示)
+    const [tx, ty] = pAt(f, bodyR);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(tx, ty);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#e8a99f";
+    ctx.stroke();
+    ctx.restore();
+  }
+
   private drawKefka(): void {
     const { ctx, engine } = this;
     if (engine.kefkaDeg == null) return;
     const d = angleToDir(engine.kefkaDeg);
     const [x, y] = this.local(d.x * engine.radius, d.y * engine.radius);
+
+    // 上げた腕インジケータ(内側から見て左=kefkaDeg-90 側 / 右=+90 側)
+    if (engine.kefkaArm) {
+      const sign = engine.kefkaArm === "left" ? -1 : 1;
+      const arm = angleToDir(engine.kefkaDeg + sign * 90);
+      const hx = x + arm.x * 22;
+      const hy = y - arm.y * 22; // local は y 反転
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(hx, hy);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffd94a";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6, 0, Math.PI * 2); // 手
+      ctx.fillStyle = "#ffd94a";
+      ctx.fill();
+    }
+
     ctx.beginPath();
     ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.fillStyle = "#d762e8"; // ケフカ(基準位置)
@@ -217,11 +297,12 @@ export class Renderer {
       const [px, py] = this.screen(a.pos.x, a.pos.y);
       ctx.beginPath();
       ctx.arc(px, py, 10, 0, Math.PI * 2);
-      ctx.fillStyle = "#5b6472";
+      ctx.fillStyle = a.role ? roleColor(a.role) : "#5b6472";
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#0f1115";
       ctx.stroke();
+      if (a.role) this.drawRoleLabel(px, py + 20, a.role);
       if (a.priority) drawPriorityMarker(ctx, px, py - 30, a.priority);
       else drawDiceMarker(ctx, px, py - 30, a.dice);
     }
@@ -232,11 +313,13 @@ export class Renderer {
     const [px, py] = this.screen(engine.player.x, engine.player.y);
     ctx.beginPath();
     ctx.arc(px, py, 11, 0, Math.PI * 2);
-    ctx.fillStyle = "#4aa3ff";
+    ctx.fillStyle = roleColor(engine.playerRole);
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = "#0f1115";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffffff"; // 自機は白縁で強調
     ctx.stroke();
+
+    this.drawRoleLabel(px, py + 22, engine.playerRole);
 
     // 頭上マーカー(優先度 or サイコロ)
     if (engine.playerPriority) {
@@ -244,6 +327,19 @@ export class Renderer {
     } else if (engine.playerDice != null) {
       drawDiceMarker(ctx, px, py - 34, engine.playerDice);
     }
+  }
+
+  /** アクター下部にロール名(MT/ST/H1…)を表示。 */
+  private drawRoleLabel(px: number, py: number, role: Role): void {
+    const { ctx } = this;
+    ctx.font = "700 12px 'Segoe UI', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(10,12,20,0.9)";
+    ctx.strokeText(role, px, py);
+    ctx.fillStyle = roleColor(role);
+    ctx.fillText(role, px, py);
   }
 
   private drawCardinals(): void {

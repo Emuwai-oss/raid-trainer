@@ -17,6 +17,7 @@
     "loopCooldown": 4.0,
     "sequence": [
       { "at": 0.0, "event": "markers" },
+      { "at": 0.0, "event": "bossShow" },
       { "at": 4.0, "event": "kefkaHide" },
       { "at": 6.0, "event": "kefkaShow" },
       { "at": 14.0, "event": "banner", "text": "びんびんビンタ着弾" },

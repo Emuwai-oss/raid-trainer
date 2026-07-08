@@ -9,6 +9,8 @@ export interface LockCtx {
   radius: number;
   tethers: { src: Vec2; targetIdx: number }[];
   actorPos(idx: number): Vec2;
+  /** フィールド中心に最も近いアクター(自機/AI)の現在位置。 */
+  closestToCenter(): Vec2;
 }
 
 export interface ShapeStyle {
@@ -33,6 +35,8 @@ export interface DrawInfo {
   t: number;
   /** 詠唱進捗 0..1。 */
   progress: number;
+  /** 現在フェーズ(cast=予兆中 / detonate=着弾中)。予兆なし演出の抑制に使う。 */
+  phase: "cast" | "detonate";
 }
 
 /** ギミックが盤面/キャラに及ぼせる副作用(出現時などに呼ぶ)。 */
@@ -60,8 +64,28 @@ export interface Effects {
   assignPriorities(): void;
   /** テザーAoEを firstDelay 秒後から interval 秒間隔で count 回発火・判定するよう予約。 */
   scheduleTetherAoE(firstDelay: number, interval: number, count: number, width: number): void;
+  /**
+   * ダミング開始: パーティを散開させ、カオス(ボス)を用意して ST 方向を向かせ、
+   * 詠唱中の向きをホールド。確定した向きを params.angle に書き込む(半面の基準)。
+   */
+  startDamming(params: Params): void;
+  /**
+   * ヴァーホリ開始: カオスを ST 方向へ向かせ全編向き固定。ランダムに縦/横パターンで
+   * 前後・左右の90°扇(対向2扇)を 5.5s→7.5s に2連発。パターン名をバナー表示。
+   */
+  startVertHori(params: Params): void;
+  /**
+   * サンダガ開始: AI7人を半径半分へ散開させ MT を中央へ(1回目ベイト)。
+   * 5s→8s に「最も中央に近いアクター」中心の即着弾円を2発、1回目着弾後に MT↔ST を入れ替え。
+   */
+  startThunder(): void;
   /** ケフカ(基準位置)を外周方向 deg に出現させる。 */
   spawnKefka(deg: number): void;
+  /**
+   * びんびんビンタを開始する。ケフカが side の腕を上げ、パーティを散開させ、
+   * 上げた腕側に3円 → 中央円+ランダム対象への扇 を時限攻撃として仕込む。
+   */
+  startBinta(side: "left" | "right", params: Params): void;
   /**
    * ケフカ(基準位置)を用意する。既に出ていればそれを維持し、
    * 無ければ deg で出す(タイムラインでは kefkaShow イベントが基準を設定するため、

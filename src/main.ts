@@ -5,6 +5,7 @@ import type { GimmickLibrary, SequenceStep, Timeline, Vec2 } from "./types";
 import { Engine } from "./engine";
 import { Renderer } from "./render";
 import { Input } from "./input";
+import { ROLES, roleColor } from "./role";
 
 const library = gimmicksData as GimmickLibrary;
 const timelines = timelinesData as unknown as Record<string, Timeline>;
@@ -74,6 +75,22 @@ hideAllies.addEventListener("change", () => {
 // スタートボタン(押すとギミック開始 / 実行中は最初からやり直し)
 const startBtn = document.getElementById("start-btn") as HTMLButtonElement;
 startBtn.addEventListener("click", () => engine.start());
+
+// ── ロール選択ボタン(自機ロール。AIは残り7ロール)──────────────
+const roleSelect = document.getElementById("role-select") as HTMLDivElement;
+const roleButtons = ROLES.map((role) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = role;
+  b.style.setProperty("--role-color", roleColor(role));
+  b.classList.toggle("active", role === engine.playerRole);
+  b.addEventListener("click", () => {
+    engine.setPlayerRole(role);
+    roleButtons.forEach((btn) => btn.classList.toggle("active", btn === b));
+  });
+  roleSelect.appendChild(b);
+  return b;
+});
 
 // ── マウスドラッグ(横方向)でカメラを無段階回転 ──────────────────
 const DRAG_SENS = 0.3; // deg / px
