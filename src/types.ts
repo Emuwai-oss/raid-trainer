@@ -35,11 +35,13 @@ export interface GimmickStep {
  * markers=マーカー付与のみ, kefkaHide=ケフカ消失, kefkaShow=ケフカ出現(ランダム8方向=基準),
  * banner=画面上にテキスト表示(text を dur 秒間, 既定4秒),
  * bossShow/bossHide=中央ボス「カオス」の出現/消失,
- * bossHoldFacing/bossReleaseFacing=ボスの向き変更ホールド/解除。
+ * bossHoldFacing/bossReleaseFacing=ボスの向き変更ホールド/解除,
+ * stGuide=ST を「ケフカ北西」へ誘導(ヴァーホリの向き誘導。自機STはヒント表示)。
  */
 export type TimelineEventKind =
   | "markers" | "kefkaHide" | "kefkaShow" | "banner"
-  | "bossShow" | "bossHide" | "bossHoldFacing" | "bossReleaseFacing";
+  | "bossShow" | "bossHide" | "bossHoldFacing" | "bossReleaseFacing"
+  | "stGuide";
 export interface EventStep {
   at: number;
   event: TimelineEventKind;

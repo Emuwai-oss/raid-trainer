@@ -10,5 +10,10 @@ export const bokuchin: ShapeDef = {
   isHit: (p, params) => line.isHit(p, { angle: params.kefkaDir, width: params.width }),
   draw: (pt, params, style, info) =>
     line.draw(pt, { angle: params.kefkaDir, width: params.width }, style, info),
-  onAppear: (fx, params) => { fx.ensureKefka(Number(params.kefkaDir)); },
+  onAppear: (fx, params) => {
+    fx.ensureKefka(Number(params.kefkaDir));
+    const kd = fx.kefkaDir();
+    if (kd != null) params.kefkaDir = kd; // タイムラインの実ケフカ基準に線の向きを合わせる
+    fx.spawnMarkedParty(); // 優先度マーカー付きでパーティを用意(散開なし)
+  },
 };

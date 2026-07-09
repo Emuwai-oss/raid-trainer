@@ -45,6 +45,7 @@ const BANNER_DUR = 4; // バナー(画面テキスト)の既定表示秒数
 const BINTA_CIRCLE_R = 0.55; // びんびんビンタ 円半径 = radius*これ(直径 > ステージ半径)
 const BINTA_CIRCLE_CR = 0.45; // びんびんビンタ 円中心の距離 = radius*これ
 const KEFKA_DIRS = [0, 45, 90, 135, 180, 225, 270, 315]; // ケフカ出現方向(8方向)
+const BLACKHOLE_SHAPES = new Set(["blackhole", "blackhole1", "blackhole3", "blackhole4"]); // 線取り系
 
 /** 点 p から線分 a-b への最短距離。 */
 function distToSegment(p: Vec2, a: Vec2, b: Vec2): number {
@@ -141,6 +142,8 @@ export class Engine {
   private bintaMulti: { at: number; mechs: Mechanic[]; judged: boolean } | null = null;
   /** サンダガ: 1回目着弾後に MT↔ST を入れ替える予約。 */
   private thunderSwap: { at: number; done: boolean } | null = null;
+  /** ブラックホール処理中に延期した別ギミックのパーティ再配置(終了後に実行)。 */
+  private pendingPartyAction: (() => void) | null = null;
   /** 中央ボス「カオス」。facing=向き(度, 0=北, 時計回り)。未出現は null。 */
   boss: { facing: number } | null = null;
   /** ボスの向き変更ホールド(true の間は ST 追従を止める)。 */
@@ -203,6 +206,8 @@ export class Engine {
       spawnKefka: (deg) => { this.kefkaDeg = deg; },
       // タイムラインイベントで既に基準が出ていればそれを使い、無ければ deg で出す(単体プレビュー用)。
       ensureKefka: (deg) => { if (this.kefkaDeg == null) this.kefkaDeg = deg; },
+      kefkaDir: () => this.kefkaDeg,
+      spawnMarkedParty: () => this.ensureMarkedParty(),
       startBinta: (side) => this.startBinta(side),
       startDamming: (params) => this.startDamming(params),
       startVertHori: () => this.startVertHori(),
@@ -255,6 +260,20 @@ export class Engine {
     return a ? a.pos : null;
   }
 
+  /**
+   * ST を「ケフカを北に見て北西」へ誘導する(ヴァーホリの向き誘導)。
+   * AI が ST なら誘導位置へ動かし、自機が ST のときはヒント(バナー)を表示する。
+   */
+  private guideST(): void {
+    if (this.kefkaDeg == null) return;
+    const dir = angleToDir(this.kefkaDeg + 315); // ケフカ北フレームで北西
+    const rr = this.radius * 0.5; // ややズレた位置(向き誘導に十分な距離)
+    const spot = { x: dir.x * rr, y: dir.y * rr };
+    const st = this.allyIndexWithRole("ST");
+    if (st != null) this.allies[st - 1].target = spot; // AI ST を誘導位置へ
+    this.banner = { text: "ST: ケフカ北西へ誘導", until: this.tLoop + 4.0 };
+  }
+
   /** ボスの向きを ST 方向へ更新(ホールド中・ST中央時は据え置き)。 */
   private updateBossFacing(): void {
     if (!this.boss || this.bossFacingHold) return;
@@ -264,17 +283,10 @@ export class Engine {
 
   /** ダミング開始: パーティ散開 → カオスをST方向へ向かせ詠唱中は向き固定 → 半面の基準角を params.angle へ。 */
   private startDamming(params: Params): void {
-    // パーティを散開(ボスの向き基準ST用 & 参考表示)
-    const rr = this.radius * SPREAD_EDGE;
-    this.allies = Array.from({ length: 7 }, (_, i) => {
-      const d = angleToDir((i * 360) / 7);
-      const p = { x: d.x * rr, y: d.y * rr };
-      return { pos: { ...p }, dice: 0, target: { ...p } };
-    });
-    this.assignRoles();
-    // カオスを用意し ST 方向を向かせ、詠唱中は向き固定。
-    const st = this.stPos();
-    const f = st && (st.x !== 0 || st.y !== 0) ? angleTo(st) : (this.boss?.facing ?? 180);
+    // AIは散開させない(自機の動きだけ検証)。マーカーのみ確保。
+    this.ensureMarkedParty();
+    // カオスをランダム方向へ向かせ、詠唱中は向き固定。半面の基準はその facing。
+    const f = KEFKA_DIRS[Math.floor(Math.random() * KEFKA_DIRS.length)];
     this.boss = { facing: f };
     this.bossFacingHold = true; // 詠唱中は向き変更しない
     params.angle = f; // 半面の基準(詠唱開始時の facing で固定)
@@ -305,14 +317,19 @@ export class Engine {
 
   /** サンダガ開始: AI散開 → MT中央ベイト → 中心最近アクター狙いの即着弾円2発 + 1回目後にMT↔ST交代。 */
   private startThunder(): void {
-    const rr = this.radius * 0.5;
-    this.allies = Array.from({ length: 7 }, (_, i) => {
-      const p = this.spreadHome(i, rr);
-      return { pos: { ...p }, dice: 0, target: { ...p } };
+    // 散開・MTベイトはブラックホール処理中なら延期(ブラックホールの散開を優先)。
+    this.repositionParty(() => {
+      const snap = this.snapshotPriorities();
+      const rr = this.radius * 0.5;
+      this.allies = Array.from({ length: 7 }, (_, i) => {
+        const p = this.spreadHome(i, rr);
+        return { pos: { ...p }, dice: 0, target: { ...p } };
+      });
+      this.assignRoles();
+      this.restorePriorities(snap);
+      const mt = this.allyIndexWithRole("MT");
+      if (mt != null) this.allies[mt - 1].target = { x: 0, y: 0 }; // MT が中央へ(1回目ベイト)
     });
-    this.assignRoles();
-    const mt = this.allyIndexWithRole("MT");
-    if (mt != null) this.allies[mt - 1].target = { x: 0, y: 0 }; // MT が中央へ(1回目ベイト)
     this.thunderSwap = { at: this.tLoop + 5.0, done: false }; // 1回目着弾後に交代
     // 円半径 = カオスTC(radius*0.25)より少し小さい。中心は onLock(着弾時)に最近アクターで確定。
     const R = this.radius * 0.2;
@@ -322,16 +339,13 @@ export class Engine {
 
   /** ヴァーホリ開始: カオスをST方向へ向かせ全編向き固定。ランダムに縦/横パターンで前後・左右の90°扇を2連。 */
   private startVertHori(): void {
-    // パーティ散開(ボスの向き基準ST用 & 参考表示)
-    const rr = this.radius * SPREAD_EDGE;
-    this.allies = Array.from({ length: 7 }, (_, i) => {
-      const d = angleToDir((i * 360) / 7);
-      const p = { x: d.x * rr, y: d.y * rr };
-      return { pos: { ...p }, dice: 0, target: { ...p } };
-    });
-    this.assignRoles();
+    // AIは散開させない(自機の動きだけ検証)。マーカーのみ確保。
+    this.ensureMarkedParty();
+    // カオスを ST 方向へ向かせ全編向き固定(ST位置でヴァーホリの向きを誘導)。ST不在(単体)はランダム。
     const st = this.stPos();
-    const f = st && (st.x !== 0 || st.y !== 0) ? angleTo(st) : (this.boss?.facing ?? 180);
+    const f = st && (st.x !== 0 || st.y !== 0)
+      ? angleTo(st)
+      : KEFKA_DIRS[Math.floor(Math.random() * KEFKA_DIRS.length)];
     this.boss = { facing: f };
     this.bossFacingHold = true; // 詠唱開始〜最後の攻撃完了まで向き固定
 
@@ -356,8 +370,10 @@ export class Engine {
     const CR = this.radius * BINTA_CIRCLE_CR;
 
     // パーティ生成(中央から散開)+ ロール割当。配置は side ごとに後段で設定。
+    const snap = this.snapshotPriorities();
     this.allies = Array.from({ length: 7 }, () => ({ pos: { x: 0, y: 0 }, dice: 0, target: { x: 0, y: 0 } }));
     this.assignRoles();
+    this.restorePriorities(snap);
 
     // 上げた腕側の3連打(予兆なし・即着弾)。左右は sign で反転。
     // 中央円(2番目/5.5s): 半径+1、中心を外周側へ+1(フィールドから飛び出す)。
@@ -538,6 +554,53 @@ export class Engine {
     this.allies.forEach((a, i) => { a.role = others[i]; });
   }
 
+  /** 現在のロール→優先度マーカー対応を退避する(パーティ再生成の前に呼ぶ)。 */
+  private snapshotPriorities(): Map<Role, Priority> {
+    const m = new Map<Role, Priority>();
+    if (this.playerPriority) m.set(this.playerRole, this.playerPriority);
+    for (const a of this.allies) if (a.priority && a.role) m.set(a.role, a.priority);
+    return m;
+  }
+
+  /**
+   * 退避した優先度をロール対応で再適用する(assignRoles の後に呼ぶ)。
+   * 退避が空(まだ誰も持っていない=単体プレビュー)なら新規に割り当てる。
+   * これで個別ギミックがパーティを作り直してもマーカーが消えない。
+   */
+  private restorePriorities(snap: Map<Role, Priority>): void {
+    if (snap.size === 0) { this.effects.assignPriorities(); return; }
+    this.playerPriority = snap.get(this.playerRole) ?? null;
+    for (const a of this.allies) a.priority = a.role ? snap.get(a.role) : undefined;
+  }
+
+  /**
+   * 優先度マーカー付きのパーティを用意する(散開はしない: AIの動きは検証対象外)。
+   * 既存パーティはそのまま(位置を保ち優先度のみ維持)、無ければ中央に生成する。
+   * ダミング/ヴァーホリ/ボクチンのように自機の動きだけ検証するギミック用。
+   */
+  private ensureMarkedParty(): void {
+    const snap = this.snapshotPriorities();
+    if (this.allies.length === 0) {
+      this.allies = Array.from({ length: 7 }, () => ({ pos: { x: 0, y: 0 }, dice: 0, target: { x: 0, y: 0 } }));
+    }
+    this.assignRoles();
+    this.restorePriorities(snap);
+  }
+
+  /** 線取り(ブラックホール)ギミックが処理中か。出現済み〜黒円消去(cleared)前。 */
+  private blackholeActive(): boolean {
+    return this.mechanics.some((m) => BLACKHOLE_SHAPES.has(m.shape) && m.appeared && !m.cleared);
+  }
+
+  /**
+   * パーティの再配置を実行する。ブラックホール処理中は延期し(散開はブラックホール優先)、
+   * ブラックホール終了後に実行する。重なっていなければ即実行。
+   */
+  private repositionParty(fn: () => void): void {
+    if (this.blackholeActive()) this.pendingPartyAction = fn;
+    else fn();
+  }
+
   /** UIから自キャラのロールを変更し、現在のパーティへ即再割当する。 */
   setPlayerRole(role: Role): void {
     this.playerRole = role;
@@ -579,6 +642,7 @@ export class Engine {
     this.kefkaArm = null;
     this.bintaMulti = null;
     this.thunderSwap = null;
+    this.pendingPartyAction = null;
     this.boss = null;
     this.bossFacingHold = false;
     this.callout = null;
@@ -633,6 +697,9 @@ export class Engine {
         break;
       case "bossReleaseFacing": // ホールド解除(ST追従を再開)
         this.bossFacingHold = false;
+        break;
+      case "stGuide": // ST を「ケフカ北西」へ誘導(ヴァーホリの向き誘導)
+        this.guideST();
         break;
     }
   }
@@ -810,6 +877,8 @@ export class Engine {
       if (!m.judged && this.tLoop >= m.detonateAt) {
         if (m.mode === "visual" || m.silent) {
           m.judged = true; // 演出のみ / 複合判定で別途集計: 個別カウントしない
+          if (m.shape === "binta") this.kefkaArm = null; // びんびんビンタ終了で腕マーク消去
+          if (m.shape === "verthori") this.bossFacingHold = false; // 詠唱ロック終了→ST追従再開
           continue;
         }
         const inside = SHAPES[m.shape].isHit(this.player, m.params);
@@ -818,6 +887,7 @@ export class Engine {
         else this.successes++;
         this.lastResult = { name: m.name, failed, mode: m.mode, at: this.now };
         m.judged = true;
+        if (m.shape === "damming") this.bossFacingHold = false; // 詠唱ロック終了→ST追従再開
       }
       // フェーズ終了(黒円が消える瞬間 = detonate 表示終了)にテザー線も消去
       if (m.judged && !m.cleared && this.tLoop >= m.detonateAt + 0.45) {
@@ -826,6 +896,13 @@ export class Engine {
         this.tetherAoE = null;
         this.tetherLines = [];
       }
+    }
+
+    // 延期していたパーティ再配置: ブラックホールが終わったら実行(散開はブラックホール優先)。
+    if (this.pendingPartyAction && !this.blackholeActive()) {
+      const fn = this.pendingPartyAction;
+      this.pendingPartyAction = null;
+      fn();
     }
 
     // びんびんビンタ右手: 中央円+3扇のうち2つ以上を踏んだら失敗(着弾時に1回)。
